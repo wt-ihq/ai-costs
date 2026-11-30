@@ -278,6 +278,53 @@ export function stepPeriod(p: Period, dir: -1 | 1, now: Date): Period {
   return resolveYear(y + dir, now);
 }
 
+/** Custom ranges up to this many days get one bar per day… */
+export const CUSTOM_DAILY_MAX_DAYS = 62;
+/** …up to this many, one bar per 7 days; longer ranges one per calendar month. */
+export const CUSTOM_WEEKLY_MAX_DAYS = 182;
+
+export function customBucketGrain(p: Pick<Period, "from" | "toExclusive">): "day" | "week" | "month" {
+  const days = Math.round((Date.parse(`${p.toExclusive}T00:00:00Z`) - Date.parse(`${p.from}T00:00:00Z`)) / DAY_MS);
+  if (days <= CUSTOM_DAILY_MAX_DAYS) return "day";
+  return days <= CUSTOM_WEEKLY_MAX_DAYS ? "week" : "month";
+}
+
+/** One day's bar, labelled "15 Oct". */
+function dayBucket(from: string): Bucket {
+  const d = parseIso(from);
+  return { key: from, label: `${d.getUTCDate()} ${SHORT[d.getUTCMonth()]}`, from, toExclusive: shiftDays(from, 1) };
+}
+
+/** 7-day bars from `startMs`, labelled "Jun 15", the last one clipped to `endMs`. */
+function weekBuckets(startMs: number, endMs: number): Bucket[] {
+  const out: Bucket[] = [];
+  for (let t = startMs; t < endMs; t += 7 * DAY_MS) {
+    const from = new Date(t).toISOString().slice(0, 10);
+    const next = Math.min(t + 7 * DAY_MS, endMs);
+    const d = new Date(t);
+    out.push({ key: from, label: `${SHORT[d.getUTCMonth()]} ${d.getUTCDate()}`, from, toExclusive: new Date(next).toISOString().slice(0, 10) });
+  }
+  return out;
+}
+
+/** Calendar-month bars across [from, toExclusive), year-aware labels ("May 25"), first and last clipped to the span. */
+function monthBuckets(from: string, toExclusive: string): Bucket[] {
+  const out: Bucket[] = [];
+  let y = Number(from.slice(0, 4));
+  let mo = Number(from.slice(5, 7)) - 1;
+  for (let start = iso(y, mo, 1); start < toExclusive; start = iso(y, mo, 1)) {
+    const end = iso(y, mo + 1, 1);
+    out.push({
+      key: `${y}-${pad2(mo + 1)}`,
+      label: `${SHORT[mo]} ${String(y).slice(2)}`,
+      from: start < from ? from : start,
+      toExclusive: end > toExclusive ? toExclusive : end,
+    });
+    if (++mo > 11) { mo = 0; y++; }
+  }
+  return out;
+}
+
 export function enumerateBuckets(p: Period): Bucket[] {
   const out: Bucket[] = [];
   const startMs = Date.parse(`${p.from}T00:00:00Z`);
@@ -288,11 +335,12 @@ export function enumerateBuckets(p: Period): Bucket[] {
     // 13 days so the day is read in context; the caller highlights the last
     // bar, and every other panel still shows the selected day alone.
     const first = shiftDays(p.from, -(DAY_TREND_WINDOW - 1));
-    for (let i = 0; i < DAY_TREND_WINDOW; i++) {
-      const from = shiftDays(first, i);
-      const d = parseIso(from);
-      out.push({ key: from, label: `${d.getUTCDate()} ${SHORT[d.getUTCMonth()]}`, from, toExclusive: shiftDays(from, 1) });
-    }
+    for (let i = 0; i < DAY_TREND_WINDOW; i++) out.push(dayBucket(shiftDays(first, i)));
+  } else if (p.granularity === "custom") {
+    const grain = customBucketGrain(p);
+    if (grain === "week") return weekBuckets(startMs, endMs);
+    if (grain === "month") return monthBuckets(p.from, p.toExclusive);
+    for (let t = startMs; t < endMs; t += DAY_MS) out.push(dayBucket(new Date(t).toISOString().slice(0, 10)));
   } else if (p.granularity === "week") {
     for (let t = startMs; t < endMs; t += DAY_MS) {
       const key = new Date(t).toISOString().slice(0, 10);
@@ -305,20 +353,10 @@ export function enumerateBuckets(p: Period): Bucket[] {
       out.push({ key, label: String(new Date(t).getUTCDate()), from: key, toExclusive: new Date(t + DAY_MS).toISOString().slice(0, 10) });
     }
   } else if (p.granularity === "quarter") {
-    for (let t = startMs; t < endMs; t += 7 * DAY_MS) {
-      const from = new Date(t).toISOString().slice(0, 10);
-      const next = Math.min(t + 7 * DAY_MS, endMs);
-      const d = new Date(t);
-      out.push({ key: from, label: `${SHORT[d.getUTCMonth()]} ${d.getUTCDate()}`, from, toExclusive: new Date(next).toISOString().slice(0, 10) });
-    }
+    return weekBuckets(startMs, endMs);
   } else if (p.granularity === "all") {
-    // monthly buckets across the whole data span; year-aware labels ("May 25")
-    let y = Number(p.from.slice(0, 4));
-    let mo = Number(p.from.slice(5, 7)) - 1;
-    for (let from = iso(y, mo, 1); from < p.toExclusive; from = iso(y, mo, 1)) {
-      out.push({ key: `${y}-${pad2(mo + 1)}`, label: `${SHORT[mo]} ${String(y).slice(2)}`, from, toExclusive: iso(y, mo + 1, 1) });
-      if (++mo > 11) { mo = 0; y++; }
-    }
+    // monthly buckets across the whole data span (it starts and ends on a 1st, so nothing is clipped)
+    return monthBuckets(p.from, p.toExclusive);
   } else {
     const y = Number(p.from.slice(0, 4));
     for (let mo = 0; mo < 12; mo++) {

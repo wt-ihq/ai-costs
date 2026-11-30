@@ -2,7 +2,7 @@ import type { Vendor, CostType } from "@/lib/types";
 import { VENDOR_COLORS, COST_TYPE_COLORS } from "@/lib/colors";
 import { VENDOR_LABEL, COST_TYPE_LABEL, COST_TYPE_ORDER } from "@/lib/types";
 import type { Dim, TrendPoint, TreemapNode, RankRow, RankSegment, Scorecard } from "./types";
-import { enumerateBuckets, type Period, type Bucket } from "./period";
+import { enumerateBuckets, customBucketGrain, type Period, type Bucket } from "./period";
 import { UNASSIGNED_PREFIX } from "@/lib/ingest/seat-months";
 import { formatPeople } from "@/lib/utils";
 import { modelLabel } from "@/lib/model-labels";
@@ -185,9 +185,11 @@ export function trendForPeriod(rows: ShapeFact[], period: Period, dim: Dim): Tre
 }
 
 function bucketKey(day: string, period: Period, buckets: Bucket[]): string {
-  // Day-grain buckets (day / week / month) key straight off the date.
-  if (period.granularity === "day" || period.granularity === "week" || period.granularity === "month") return day;
-  if (period.granularity === "year" || period.granularity === "all") return day.slice(0, 7); // "YYYY-MM"
+  const grain = period.granularity === "custom" ? customBucketGrain(period) : null;
+  // Day-grain buckets (day / week / month, short custom ranges) key straight off the date.
+  if (period.granularity === "day" || period.granularity === "week" || period.granularity === "month" || grain === "day") return day;
+  if (period.granularity === "year" || period.granularity === "all" || grain === "month") return day.slice(0, 7); // "YYYY-MM"
+  // 7-day buckets (quarter, mid-length custom ranges) count from period.from.
   const DAY_MS = 86_400_000;
   const idx = Math.floor((Date.parse(`${day}T00:00:00Z`) - Date.parse(`${period.from}T00:00:00Z`)) / (7 * DAY_MS));
   return buckets[Math.min(idx, buckets.length - 1)].key; // clamp into the clipped final week

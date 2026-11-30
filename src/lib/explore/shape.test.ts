@@ -4,7 +4,7 @@ import {
   scorecardFor, rankTeams, rankPeople, rankAllStaff, lineItems, trendForPeriod, type ShapeFact,
   dimLabel, dimColorFor, vendorFixedShare,
 } from "./shape";
-import { parsePeriod } from "./period";
+import { parsePeriod, customPeriod } from "./period";
 import type { TrendPoint } from "./types";
 import { VENDOR_LABEL } from "@/lib/types";
 import { OTHER_TOOL_PALETTE } from "@/lib/colors";
@@ -15,6 +15,8 @@ const rows: ShapeFact[] = [
   { day: "2026-06-09", source: "anthropic", costType: "metered", costUsd: 100, employeeId: "a", department: "Eng", fullName: "A", entityKey: "k1", model: "opus" },
 ];
 const june = rows.filter((r) => r.day.startsWith("2026-06"));
+const factOf = (day: string, source: ShapeFact["source"], costType: ShapeFact["costType"], costUsd: number): ShapeFact =>
+  ({ day, source, costType, costUsd, employeeId: "a", department: "Eng", fullName: "A", entityKey: "a@x", model: "" });
 
 describe("treemapByDim", () => {
   it("sizes nodes by spend, sorted desc, colored", () => {
@@ -151,6 +153,25 @@ describe("trendForPeriod", () => {
     expect(t.find((p) => p.label === "9 Jun")).toMatchObject({ anthropic: 100 });
     const totalCursor = t.reduce((s, p) => s + ((p.cursor as number) ?? 0), 0);
     expect(totalCursor).toBeCloseTo((40 / 30) * 14, 6);
+  });
+  it("custom range: daily bars, 1st-dated seats spread, totals preserved", () => {
+    const NOV = new Date("2026-11-30T12:00:00Z");
+    const t = trendForPeriod(
+      [factOf("2026-10-01", "cursor", "seat", 31), factOf("2026-11-01", "cursor", "seat", 30), factOf("2026-10-20", "anthropic", "metered", 100)],
+      customPeriod("2026-10-15", "2026-11-14", NOV), "vendor",
+    );
+    expect(t).toHaveLength(31);
+    expect(t.find((p) => p.label === "15 Oct")?.cursor).toBeCloseTo(1, 6);
+    expect(t.find((p) => p.label === "1 Nov")?.cursor).toBeCloseTo(1, 6);
+    expect(t.find((p) => p.label === "20 Oct")?.anthropic).toBe(100);
+    expect(t.reduce((s, p) => s + ((p.cursor as number) ?? 0), 0)).toBeCloseTo(31, 6);
+  });
+  it("custom weekly and monthly bars key facts into the right bucket", () => {
+    const NOV = new Date("2026-11-30T12:00:00Z");
+    const weekly = trendForPeriod([factOf("2026-09-14", "anthropic", "metered", 70)], customPeriod("2026-06-15", "2026-09-14", NOV), "vendor");
+    expect(weekly[13].anthropic).toBe(70);
+    const monthly = trendForPeriod([factOf("2025-12-20", "anthropic", "metered", 9)], customPeriod("2025-12-15", "2026-11-14", NOV), "vendor");
+    expect(monthly[0].anthropic).toBe(9);
   });
   it("excludes rows outside the period range", () => {
     const t = trendForPeriod(rows, parsePeriod("2026-05", NOW2), "vendor"); // only the 2026-05-03 row

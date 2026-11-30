@@ -266,3 +266,31 @@ describe("stepping custom ranges", () => {
     expect(canStepBack(c("2026-05-01", "2026-05-31"), "2026-05")).toBe(false);
   });
 });
+
+describe("custom range buckets", () => {
+  const NOV = new Date("2026-11-30T12:00:00Z");
+  const c = (from: string, to: string) => customPeriod(from, to, NOV);
+
+  it("one bar per day up to 62 days", () => {
+    const b = enumerateBuckets(c("2026-10-15", "2026-11-14"));
+    expect(b).toHaveLength(31);
+    expect(b[0]).toEqual({ key: "2026-10-15", label: "15 Oct", from: "2026-10-15", toExclusive: "2026-10-16" });
+    expect(b[30].key).toBe("2026-11-14");
+    expect(enumerateBuckets(c("2026-09-01", "2026-11-01"))).toHaveLength(62);
+  });
+  it("one bar per 7 days up to 182 days, last one clipped", () => {
+    const b = enumerateBuckets(c("2026-06-15", "2026-09-14")); // 92 days
+    expect(b).toHaveLength(14);
+    expect(b[0]).toMatchObject({ key: "2026-06-15", label: "Jun 15" });
+    expect(b[13]).toMatchObject({ from: "2026-09-14", toExclusive: "2026-09-15" });
+    expect(enumerateBuckets(c("2026-09-01", "2026-11-02"))).toHaveLength(9); // 63 days
+    expect(enumerateBuckets(c("2026-01-01", "2026-07-01"))).toHaveLength(26); // 182 days
+  });
+  it("one bar per calendar month beyond 182 days, ends clipped", () => {
+    const b = enumerateBuckets(c("2025-12-15", "2026-11-14"));
+    expect(b).toHaveLength(12);
+    expect(b[0]).toEqual({ key: "2025-12", label: "Dec 25", from: "2025-12-15", toExclusive: "2026-01-01" });
+    expect(b[11]).toEqual({ key: "2026-11", label: "Nov 26", from: "2026-11-01", toExclusive: "2026-11-15" });
+    expect(enumerateBuckets(c("2026-01-01", "2026-07-02"))).toHaveLength(7); // 183 days
+  });
+});
