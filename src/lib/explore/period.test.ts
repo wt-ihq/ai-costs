@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   parsePeriod, currentPeriod, allTimePeriod, stepPeriod, enumerateBuckets,
-  canStepForward, canStepBack, highlightBucketLabel,
+  canStepForward, canStepBack, highlightBucketLabel, customPeriod,
 } from "./period";
 
 const NOW = new Date("2026-06-17T12:00:00Z"); // June 2026, Q2
@@ -186,5 +186,38 @@ describe("highlightBucketLabel", () => {
     expect(highlightBucketLabel(parsePeriod("2026-06-17", NOW))).toBe("17 Jun");
     expect(highlightBucketLabel(parsePeriod("2026-W25", NOW))).toBeUndefined();
     expect(highlightBucketLabel(parsePeriod("2026-06", NOW))).toBeUndefined();
+  });
+});
+
+describe("custom periods", () => {
+  const NOV = new Date("2026-11-30T12:00:00Z");
+  const custom = (a: string) => parsePeriod(a, NOV, "year", { allowCustom: true });
+
+  it("parses a billing cycle with an inclusive end", () => {
+    expect(custom("2026-10-15..2026-11-14")).toEqual({
+      granularity: "custom", anchor: "2026-10-15..2026-11-14",
+      from: "2026-10-15", toExclusive: "2026-11-15",
+      label: "15 Oct – 14 Nov 2026", isCurrent: false,
+    });
+  });
+  it("keeps an end after today and marks the range current", () => {
+    expect(custom("2026-11-15..2026-12-14")).toMatchObject({ toExclusive: "2026-12-15", isCurrent: true });
+    expect(custom("2026-11-30..2026-11-30")).toMatchObject({ isCurrent: true, label: "30 Nov 2026" });
+  });
+  it("tightens labels like weeks do", () => {
+    expect(custom("2026-11-03..2026-11-17").label).toBe("3–17 Nov 2026");
+    expect(custom("2025-12-15..2026-01-14").label).toBe("15 Dec 2025 – 14 Jan 2026");
+  });
+  it("falls back on an impossible, reversed, future or malformed range", () => {
+    for (const bad of ["2026-02-30..2026-03-05", "2026-11-14..2026-10-15", "2026-12-01..2026-12-05", "2026-10-15..", "2026-10-15...2026-11-14"]) {
+      expect(custom(bad)).toMatchObject({ granularity: "year", anchor: "2026" });
+    }
+  });
+  it("ignores a custom anchor unless the caller opts in", () => {
+    expect(parsePeriod("2026-10-15..2026-11-14", NOV)).toMatchObject({ granularity: "month", anchor: "2026-11" });
+  });
+  it("customPeriod round-trips through its anchor", () => {
+    const p = customPeriod("2026-10-15", "2026-11-14", NOV);
+    expect(custom(p.anchor)).toEqual(p);
   });
 });

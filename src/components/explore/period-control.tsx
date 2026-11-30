@@ -3,7 +3,7 @@
 import { currentPeriod, allTimePeriod, stepPeriod, canStepBack, canStepForward, type Period, type Granularity } from "@/lib/explore/period";
 import { cn } from "@/lib/utils";
 
-const GRANS: { g: Granularity; label: string }[] = [
+const GRANS: { g: Exclude<Granularity, "custom">; label: string }[] = [
   { g: "day", label: "Day" },
   { g: "week", label: "Week" },
   { g: "month", label: "Month" },

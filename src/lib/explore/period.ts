@@ -1,8 +1,8 @@
-export type Granularity = "day" | "week" | "month" | "quarter" | "year" | "all";
+export type Granularity = "day" | "week" | "month" | "quarter" | "year" | "all" | "custom";
 
 export interface Period {
   granularity: Granularity;
-  anchor: string;       // "2026-06-17" | "2026-W25" | "2026-06" | "2026-Q2" | "2026" | "all"
+  anchor: string;       // "2026-06-17" | "2026-W25" | "2026-06" | "2026-Q2" | "2026" | "all" | "2026-10-15..2026-11-14"
   from: string;         // "YYYY-MM-DD" inclusive
   toExclusive: string;  // "YYYY-MM-DD" exclusive
   label: string;        // "17 Jun 2026" | "15–21 Jun 2026" | "June 2026" | "Q2 2026" | "2026" | "All time"
@@ -29,7 +29,7 @@ const pad2 = (n: number) => String(n).padStart(2, "0");
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 const parseIso = (d: string) => new Date(`${d}T00:00:00Z`);
-const shiftDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
+export const shiftDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
 const today = (now: Date) => now.toISOString().slice(0, 10);
 
 /** Monday of the ISO week containing `d`. ISO weeks run Mon–Sun. */
@@ -63,19 +63,22 @@ const longDay = (d: string) => {
 };
 
 /**
- * Week range label, tightened to what actually differs: "15–21 Jun 2026"
- * inside one month, "31 Aug – 6 Sep 2026" across two, and both years spelled
- * out when the week straddles New Year.
+ * Range label (both ends inclusive), tightened to what actually differs:
+ * "30 Nov 2026" for one day, "15–21 Jun 2026" inside one month,
+ * "31 Aug – 6 Sep 2026" across two, and both years spelled out across New Year.
  */
-function weekLabel(monday: string): string {
-  const a = parseIso(monday);
-  const b = parseIso(shiftDays(monday, 6));
-  if (a.getUTCFullYear() !== b.getUTCFullYear()) return `${longDay(monday)} – ${longDay(shiftDays(monday, 6))}`;
+function rangeLabel(from: string, toInclusive: string): string {
+  if (from === toInclusive) return longDay(from);
+  const a = parseIso(from);
+  const b = parseIso(toInclusive);
+  if (a.getUTCFullYear() !== b.getUTCFullYear()) return `${longDay(from)} – ${longDay(toInclusive)}`;
   if (a.getUTCMonth() !== b.getUTCMonth()) {
     return `${a.getUTCDate()} ${SHORT[a.getUTCMonth()]} – ${b.getUTCDate()} ${SHORT[b.getUTCMonth()]} ${b.getUTCFullYear()}`;
   }
   return `${a.getUTCDate()}–${b.getUTCDate()} ${SHORT[a.getUTCMonth()]} ${a.getUTCFullYear()}`;
 }
+
+const weekLabel = (monday: string) => rangeLabel(monday, shiftDays(monday, 6));
 
 function resolveWeek(monday: string, now: Date): Period {
   const toExclusive = shiftDays(monday, 7);
@@ -136,9 +139,49 @@ function resolveYear(y: number, now: Date): Period {
   };
 }
 
-export function parsePeriod(param: string | undefined, now: Date, fallback: Exclude<Granularity, "all"> = "month"): Period {
+/**
+ * A custom range, both ends inclusive in the anchor ("2026-10-15..2026-11-14",
+ * what a person reads in the address bar) and exclusive-end in `toExclusive`
+ * like every other window. No validation: callers pass from <= toInclusive.
+ */
+export function customPeriod(from: string, toInclusive: string, now: Date): Period {
+  const toExclusive = shiftDays(toInclusive, 1);
+  const t = today(now);
+  return {
+    granularity: "custom",
+    anchor: `${from}..${toInclusive}`,
+    from,
+    toExclusive,
+    label: rangeLabel(from, toInclusive),
+    isCurrent: from <= t && t < toExclusive,
+  };
+}
+
+export interface ParseOptions {
+  /** Accept a custom range anchor. Only Explore opts in; other views fall back. */
+  allowCustom?: boolean;
+}
+
+/** `d` if it is a real calendar day — Date accepts 2026-02-30 and rolls it into March. */
+function realDay(y: string, m: string, d: string): string | null {
+  const day = iso(Number(y), Number(m) - 1, Number(d));
+  return day === `${y}-${m}-${d}` ? day : null;
+}
+
+export function parsePeriod(
+  param: string | undefined,
+  now: Date,
+  fallback: Exclude<Granularity, "all" | "custom"> = "month",
+  opts: ParseOptions = {},
+): Period {
   let m: RegExpMatchArray | null;
-  if (param && (m = param.match(/^(\d{4})-(\d{2})-(\d{2})$/))) {
+  if (opts.allowCustom && param && (m = param.match(/^(\d{4})-(\d{2})-(\d{2})\.\.(\d{4})-(\d{2})-(\d{2})$/))) {
+    const from = realDay(m[1], m[2], m[3]);
+    const to = realDay(m[4], m[5], m[6]);
+    // An end after today is kept: stepping forward lands on a cycle that runs
+    // past today, and clamping it on reload would make it a different range.
+    if (from && to && from <= to && from <= today(now)) return customPeriod(from, to, now);
+  } else if (param && (m = param.match(/^(\d{4})-(\d{2})-(\d{2})$/))) {
     // Round-trip guard: Date accepts 2026-02-30 and rolls it into March.
     const day = iso(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
     if (day === param) return resolveDay(day, now);
@@ -161,7 +204,7 @@ export function parsePeriod(param: string | undefined, now: Date, fallback: Excl
   return currentPeriod(fallback, now);
 }
 
-export function currentPeriod(g: Granularity, now: Date): Period {
+export function currentPeriod(g: Exclude<Granularity, "custom">, now: Date): Period {
   const y = now.getUTCFullYear();
   if (g === "day") return resolveDay(today(now), now);
   if (g === "week") return resolveWeek(mondayOf(today(now)), now);
