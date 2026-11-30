@@ -157,6 +157,9 @@ export function customPeriod(from: string, toInclusive: string, now: Date): Peri
   };
 }
 
+/** Longest custom range a URL may ask for. Longer is a mistyped year (2206, 9999), not a billing question. */
+const CUSTOM_MAX_MONTHS = 120;
+
 export interface ParseOptions {
   /** Accept a custom range anchor. Only Explore opts in; other views fall back. */
   allowCustom?: boolean;
@@ -180,7 +183,9 @@ export function parsePeriod(
     const to = realDay(m[4], m[5], m[6]);
     // An end after today is kept: stepping forward lands on a cycle that runs
     // past today, and clamping it on reload would make it a different range.
-    if (from && to && from <= to && from <= today(now)) return customPeriod(from, to, now);
+    // (Compared inclusive: a year-10000 toExclusive would format as "+010000-…".)
+    const sane = from && to && from <= to && from <= today(now) && to < addMonthsClamped(from, CUSTOM_MAX_MONTHS);
+    if (sane) return customPeriod(from, to, now);
   } else if (param && (m = param.match(/^(\d{4})-(\d{2})-(\d{2})$/))) {
     // Round-trip guard: Date accepts 2026-02-30 and rolls it into March.
     const day = iso(Number(m[1]), Number(m[2]) - 1, Number(m[3]));

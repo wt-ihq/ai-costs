@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { isoToLocalDate, localDateToIso, initialSelection, pickerDefaultMonth } from "./picker-dates";
+import { isoToLocalDate, localDateToIso, initialSelection, pickerDefaultMonth, periodFromPick } from "./picker-dates";
 import { customPeriod, parsePeriod, allTimePeriod } from "./period";
 
 const NOV = new Date("2026-11-30T12:00:00Z");
@@ -39,5 +39,24 @@ describe("pickerDefaultMonth", () => {
     expect(pickerDefaultMonth({ from: "2026-10-15", to: "2026-11-14" }, 1)).toBe("2026-11-01");
     expect(pickerDefaultMonth({ from: "2026-01-01", to: "2026-11-30" }, 2)).toBe("2026-10-01");
     expect(pickerDefaultMonth({ from: "2026-11-03", to: "2026-11-17" }, 2)).toBe("2026-11-01");
+  });
+});
+
+describe("periodFromPick", () => {
+  it("leaves the period alone when Apply is pressed without changing the selection", () => {
+    // A "to date" cycle opens on 15–30 Nov; applying that must not shrink the cycle.
+    const cycle = customPeriod("2026-11-15", "2026-12-14", NOV);
+    const initial = initialSelection(cycle, "2026-11-30");
+    expect(periodFromPick(cycle, initial, { from: "2026-11-15", to: "2026-11-30" }, NOV)).toBe(cycle);
+    const month = parsePeriod("2026-10", NOV);
+    expect(periodFromPick(month, initialSelection(month, "2026-11-30"), { from: "2026-10-01", to: "2026-10-31" }, NOV)).toBe(month);
+  });
+  it("makes a custom period from a changed selection", () => {
+    const cycle = customPeriod("2026-11-15", "2026-12-14", NOV);
+    expect(periodFromPick(cycle, initialSelection(cycle, "2026-11-30"), { from: "2026-11-15", to: "2026-11-20" }, NOV))
+      .toEqual(customPeriod("2026-11-15", "2026-11-20", NOV));
+    const month = parsePeriod("2026-10", NOV);
+    expect(periodFromPick(month, initialSelection(month, "2026-11-30"), { from: "2026-10-15", to: "2026-11-14" }, NOV).anchor)
+      .toBe("2026-10-15..2026-11-14");
   });
 });

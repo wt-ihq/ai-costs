@@ -6,7 +6,7 @@
  * local parts. `toISOString()` would convert it to UTC first and name the
  * previous day for anyone west of UTC (or the next, east of it, late at night).
  */
-import { shiftDays, type Period } from "./period";
+import { customPeriod, shiftDays, type Period } from "./period";
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
@@ -25,6 +25,21 @@ export function localDateToIso(d: Date): string {
 export function initialSelection(period: Period, today: string): { from: string; to: string } {
   const last = shiftDays(period.toExclusive, -1);
   return { from: period.from, to: last < today ? last : today };
+}
+
+/**
+ * The period Apply leads to. An untouched selection leaves the period as it
+ * was: the picker opens a "to date" cycle (15 Nov – 14 Dec) cut at today
+ * (15–30 Nov), and applying that cut would silently shrink the cycle.
+ */
+export function periodFromPick(
+  period: Period,
+  initial: { from: string; to: string },
+  picked: { from: string; to: string },
+  now: Date,
+): Period {
+  if (picked.from === initial.from && picked.to === initial.to) return period;
+  return customPeriod(picked.from, picked.to, now);
 }
 
 /**

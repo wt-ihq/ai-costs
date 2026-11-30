@@ -214,6 +214,12 @@ describe("custom periods", () => {
       expect(custom(bad)).toMatchObject({ granularity: "year", anchor: "2026" });
     }
   });
+  it("falls back on a range longer than ten years (a mistyped year)", () => {
+    for (const bad of ["2026-01-01..9999-12-31", "2026-01-01..2206-11-14", "1900-01-01..2026-11-30", "2016-11-30..2026-11-30"]) {
+      expect(custom(bad)).toMatchObject({ granularity: "year", anchor: "2026" });
+    }
+    expect(custom("2016-12-01..2026-11-30")).toMatchObject({ granularity: "custom", toExclusive: "2026-12-01" });
+  });
   it("ignores a custom anchor unless the caller opts in", () => {
     expect(parsePeriod("2026-10-15..2026-11-14", NOV)).toMatchObject({ granularity: "month", anchor: "2026-11" });
   });

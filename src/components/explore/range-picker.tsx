@@ -2,14 +2,15 @@
 
 import { useEffect, useRef, useState } from "react";
 import { DayPicker, type DateRange } from "@daypicker/react";
-import { customPeriod, type Period } from "@/lib/explore/period";
-import { initialSelection, isoToLocalDate, localDateToIso, pickerDefaultMonth } from "@/lib/explore/picker-dates";
+import type { Period } from "@/lib/explore/period";
+import { initialSelection, isoToLocalDate, localDateToIso, periodFromPick, pickerDefaultMonth } from "@/lib/explore/picker-dates";
 import { cn } from "@/lib/utils";
 
 /** Two months need about this much room (2 × 7 × 36 px days, the gap, padding). */
 const TWO_MONTHS_MIN_WIDTH = 560;
 
 interface Draft {
+  initial: { from: string; to: string };
   range: DateRange | undefined;
   month: Date;
   months: 1 | 2;
@@ -54,6 +55,7 @@ export function RangePicker({ period, earliest, onApply }: { period: Period; ear
     const room = buttonRef.current?.offsetParent?.clientWidth ?? window.innerWidth;
     const months = room >= TWO_MONTHS_MIN_WIDTH ? 2 : 1;
     setDraft({
+      initial: sel,
       range: { from: isoToLocalDate(sel.from), to: isoToLocalDate(sel.to) },
       month: isoToLocalDate(pickerDefaultMonth(sel, months)),
       months,
@@ -69,7 +71,9 @@ export function RangePicker({ period, earliest, onApply }: { period: Period; ear
 
   const apply = () => {
     if (!draft?.range?.from || !draft.range.to) return;
-    onApply(customPeriod(localDateToIso(draft.range.from), localDateToIso(draft.range.to), new Date()));
+    const picked = { from: localDateToIso(draft.range.from), to: localDateToIso(draft.range.to) };
+    const next = periodFromPick(period, draft.initial, picked, new Date());
+    if (next !== period) onApply(next);
     close();
   };
 
