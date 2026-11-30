@@ -251,8 +251,9 @@ export function projectPeriodEnd(
   sourceHorizons?: Record<string, string>,
 ): PeriodProjection | null {
   // Nothing meaningful to project inside a day or a week: the model works in
-  // months, and a few hours of run-rate is noise, not a forecast.
-  if (period.granularity === "day" || period.granularity === "week") return null;
+  // months, and a few hours of run-rate is noise, not a forecast. A custom
+  // range has no month-model end to project to.
+  if (period.granularity === "day" || period.granularity === "week" || period.granularity === "custom") return null;
   const m = monthModel(facts, now, sourceHorizons);
   if (!m) return null;
   const { month, basis } = m;

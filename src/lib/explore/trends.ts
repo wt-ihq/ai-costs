@@ -1,5 +1,6 @@
 import type { RawScope } from "./build";
 import { stepPeriod, type Period } from "./period";
+import { factsInPeriod } from "./period-facts";
 import { isMonthlyLevelFact, rankPeople, rankTeams, rankTools, lineItems, type ShapeFact } from "./shape";
 import type { RankRow } from "./types";
 
@@ -141,13 +142,16 @@ export function buildTrends(scope: RawScope, period: Period, now: Date = new Dat
     cur = daily.filter(inWindow(period.from, shiftDays(period.from, truncatedDays)));
     prev = daily.filter(inWindow(prior.from, shiftDays(prior.from, truncatedDays)));
   } else {
-    cur = scope.facts.filter(inWindow(period.from, period.toExclusive));
-    prev = scope.facts.filter(inWindow(prior.from, prior.toExclusive));
+    // Custom ranges pro-rate calendar-month bills on both sides (period-facts.ts).
+    cur = factsInPeriod(scope.facts, period);
+    prev = factsInPeriod(scope.facts, prior);
   }
 
   const current = round2(sum(cur));
   const priorTotal = round2(sum(prev));
-  const coarse = period.granularity === "month" || period.granularity === "quarter" || period.granularity === "year";
+  const coarse =
+    period.granularity === "month" || period.granularity === "quarter" || period.granularity === "year" ||
+    (period.granularity === "custom" && daysBetween(period.from, period.toExclusive) >= 28);
   return {
     priorLabel: prior.label,
     truncatedDays,

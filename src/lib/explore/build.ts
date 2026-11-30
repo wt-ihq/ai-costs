@@ -4,6 +4,7 @@ import type { Period } from "./period";
 import { packFacts, unpackFacts, type PackedFacts } from "./pack";
 import { projectPeriodEnd, projectTrendForPeriod } from "./project";
 import { buildTrends } from "./trends";
+import { factsInPeriod } from "./period-facts";
 import {
   trendForPeriod, treemapByDim, scorecardFor,
   rankTeams, rankPeople, rankTools, lineItems, rankAllStaff, type ShapeFact,
@@ -40,12 +41,12 @@ export function unpackScope(scope: PackedScope): RawScope {
 }
 
 const sumAll = (rows: ShapeFact[]) => Math.round(rows.reduce((s, r) => s + r.costUsd, 0) * 100) / 100;
-const inPeriod = (p: Period) => (r: ShapeFact) => r.day >= p.from && r.day < p.toExclusive;
 const bothDims = <T,>(fn: (d: Dim) => T): Record<Dim, T> => ({ vendor: fn("vendor"), cost_type: fn("cost_type") });
 
 /** Pure: shape a scope into the per-period view. Runs client-side on every period change. */
 export function buildExploreData(scope: RawScope, period: Period, now: Date = new Date()): ExploreData {
-  const cur = scope.facts.filter(inPeriod(period));
+  // Custom ranges pro-rate calendar-month bills, so the cards agree with the chart.
+  const cur = factsInPeriod(scope.facts, period);
   const base = {
     title: scope.title,
     period,
