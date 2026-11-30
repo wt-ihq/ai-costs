@@ -3,6 +3,7 @@ import {
   parsePeriod, currentPeriod, allTimePeriod, stepPeriod, enumerateBuckets,
   canStepForward, canStepBack, highlightBucketLabel, customPeriod,
 } from "./period";
+import type { Period } from "./period";
 
 const NOW = new Date("2026-06-17T12:00:00Z"); // June 2026, Q2
 
@@ -219,5 +220,49 @@ describe("custom periods", () => {
   it("customPeriod round-trips through its anchor", () => {
     const p = customPeriod("2026-10-15", "2026-11-14", NOV);
     expect(custom(p.anchor)).toEqual(p);
+  });
+});
+
+describe("stepping custom ranges", () => {
+  const NOV = new Date("2026-11-30T12:00:00Z");
+  const c = (from: string, to: string) => customPeriod(from, to, NOV);
+  const step = (p: Period, dir: -1 | 1) => stepPeriod(p, dir, NOV).anchor;
+
+  it("steps a billing cycle by whole months", () => {
+    expect(step(c("2026-10-15", "2026-11-14"), -1)).toBe("2026-09-15..2026-10-14");
+    expect(step(c("2026-10-15", "2026-11-14"), 1)).toBe("2026-11-15..2026-12-14");
+  });
+  it("steps multi-month ranges and whole calendar months by their month count", () => {
+    expect(step(c("2026-02-01", "2026-04-30"), 1)).toBe("2026-05-01..2026-07-31");
+    expect(step(c("2026-02-01", "2026-04-30"), -1)).toBe("2025-11-01..2026-01-31");
+    expect(step(c("2026-10-01", "2026-10-31"), -1)).toBe("2026-09-01..2026-09-30");
+  });
+  it("steps other ranges by their length in days", () => {
+    expect(step(c("2026-11-03", "2026-11-16"), -1)).toBe("2026-10-20..2026-11-02");
+    expect(step(c("2026-11-03", "2026-11-16"), 1)).toBe("2026-11-17..2026-11-30");
+    expect(step(c("2026-11-10", "2026-11-10"), -1)).toBe("2026-11-09..2026-11-09");
+  });
+  it("clamps a cycle starting on the 31st and stays contiguous", () => {
+    expect(step(c("2026-01-31", "2026-02-27"), 1)).toBe("2026-02-28..2026-03-27");
+    expect(step(c("2026-01-31", "2026-02-27"), -1)).toBe("2025-12-31..2026-01-30");
+  });
+  it("round-trips month cycles starting on days 1–28", () => {
+    for (let d = 1; d <= 28; d++) {
+      const end = new Date(Date.UTC(2026, 3, d - 1)).toISOString().slice(0, 10); // day before 2026-04-d
+      const p = c(`2026-03-${String(d).padStart(2, "0")}`, end);
+      expect(stepPeriod(stepPeriod(p, 1, NOV), -1, NOV)).toEqual(p);
+    }
+  });
+  it("stepping forward from an old cycle stops at the one containing today", () => {
+    let p = c("2026-06-15", "2026-07-14");
+    while (canStepForward(p)) {
+      const next = stepPeriod(p, 1, NOV);
+      expect(next.from).toBe(p.toExclusive);
+      p = next;
+    }
+    expect(p).toMatchObject({ anchor: "2026-11-15..2026-12-14", isCurrent: true });
+  });
+  it("stops stepping back at the earliest month with data", () => {
+    expect(canStepBack(c("2026-05-01", "2026-05-31"), "2026-05")).toBe(false);
   });
 });

@@ -229,7 +229,40 @@ export function allTimePeriod(earliest: string, now: Date): Period {
   };
 }
 
+/** The same day-of-month `n` months on, clamped to that month's length (31 Jan + 1 → 28 Feb). */
+function addMonthsClamped(day: string, n: number): string {
+  const y = Number(day.slice(0, 4));
+  const m = Number(day.slice(5, 7)) - 1 + n;
+  const lastDay = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  return iso(y, m, Math.min(Number(day.slice(8, 10)), lastDay));
+}
+
+/** N when [from, toExclusive) spans exactly N ≥ 1 calendar months from `from` (15 Oct → 15 Nov), else null. */
+function wholeMonths(from: string, toExclusive: string): number | null {
+  const n =
+    (Number(toExclusive.slice(0, 4)) - Number(from.slice(0, 4))) * 12 +
+    (Number(toExclusive.slice(5, 7)) - Number(from.slice(5, 7)));
+  return n >= 1 && addMonthsClamped(from, n) === toExclusive ? n : null;
+}
+
+/**
+ * Previous / next range of the same shape, always contiguous: the next one
+ * starts the day after this one ends, the previous one ends the day before it
+ * starts. A billing cycle (whole months from its start day) steps by months,
+ * anything else by its length in days.
+ */
+function stepCustom(p: Period, dir: -1 | 1, now: Date): Period {
+  const n = wholeMonths(p.from, p.toExclusive);
+  const len = Math.round((Date.parse(`${p.toExclusive}T00:00:00Z`) - Date.parse(`${p.from}T00:00:00Z`)) / DAY_MS);
+  const [from, toExclusive] =
+    dir === 1
+      ? [p.toExclusive, n ? addMonthsClamped(p.toExclusive, n) : shiftDays(p.toExclusive, len)]
+      : [n ? addMonthsClamped(p.from, -n) : shiftDays(p.from, -len), p.from];
+  return customPeriod(from, shiftDays(toExclusive, -1), now);
+}
+
 export function stepPeriod(p: Period, dir: -1 | 1, now: Date): Period {
+  if (p.granularity === "custom") return stepCustom(p, dir, now);
   if (p.granularity === "day") return resolveDay(shiftDays(p.from, dir), now);
   if (p.granularity === "week") return resolveWeek(shiftDays(p.from, dir * 7), now);
   const y = Number(p.from.slice(0, 4));
