@@ -2,6 +2,7 @@
 
 import { currentPeriod, allTimePeriod, stepPeriod, canStepBack, canStepForward, type Period, type Granularity } from "@/lib/explore/period";
 import { cn } from "@/lib/utils";
+import { RangePicker } from "./range-picker";
 
 const GRANS: { g: Exclude<Granularity, "custom">; label: string }[] = [
   { g: "day", label: "Day" },
@@ -12,15 +13,31 @@ const GRANS: { g: Exclude<Granularity, "custom">; label: string }[] = [
   { g: "all", label: "All time" },
 ];
 
-/** Granularity segmented control + period stepper. Updates client state instantly (no navigation). */
-export function PeriodControl({ period, earliest, onChange }: { period: Period; earliest: string; onChange: (p: Period) => void }) {
+/**
+ * Granularity segmented control + period stepper. Updates client state instantly (no navigation).
+ * `allowCustom` adds the Custom range calendar — Explore only; the other views
+ * that share this control don't parse a custom period.
+ */
+export function PeriodControl({
+  period,
+  earliest,
+  onChange,
+  allowCustom = false,
+}: {
+  period: Period;
+  earliest: string;
+  onChange: (p: Period) => void;
+  allowCustom?: boolean;
+}) {
   const now = new Date();
   const back = canStepBack(period, earliest);
   const fwd = canStepForward(period);
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <div className="inline-flex rounded-md border border-border bg-surface-2 p-0.5 text-xs">
+    // relative: the Custom calendar opens from this row's left edge.
+    <div className="relative flex flex-wrap items-center gap-2">
+      {/* Wraps inside its border on a phone rather than pushing the page sideways. */}
+      <div className="inline-flex max-w-full flex-wrap rounded-md border border-border bg-surface-2 p-0.5 text-xs">
         {GRANS.map(({ g, label }) => (
           <button
             key={g}
@@ -31,6 +48,7 @@ export function PeriodControl({ period, earliest, onChange }: { period: Period; 
             {label}
           </button>
         ))}
+        {allowCustom && <RangePicker period={period} earliest={earliest} onApply={onChange} />}
       </div>
       {/* All time has no stepper — and the segmented control already says "All time". */}
       {period.granularity !== "all" && (
