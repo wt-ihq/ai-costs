@@ -121,7 +121,7 @@ export function ExploreView({
 
   const [period, setPeriod] = useState<Period>(() =>
     // Explore defaults to the year view (drill-down links carry an explicit period).
-    initialPeriodParam === "all" ? allTimePeriod(scope.earliest, new Date()) : parsePeriod(initialPeriodParam, new Date(), "year"),
+    initialPeriodParam === "all" ? allTimePeriod(scope.earliest, new Date()) : parsePeriod(initialPeriodParam, new Date(), "year", { allowCustom: true }),
   );
   const [dim, setDim] = useState<Dim>(initialDim);
   const [vendor, setVendor] = useState<VendorKey | "all">(() => parseVendorParam(initialVendorParam, vendors));
@@ -143,8 +143,9 @@ export function ExploreView({
   // periods. (The
   // trend projection self-gates: it's [] except on year/all charts.)
   const showProjection = useMemo(() => {
-    // Nothing worth projecting inside a day or a week — and All time has no end.
-    if (period.granularity === "all" || period.granularity === "day" || period.granularity === "week") return false;
+    // Nothing worth projecting inside a day or a week — All time has no end,
+    // and a custom range has no month-model end to project to.
+    if (period.granularity === "all" || period.granularity === "day" || period.granularity === "week" || period.granularity === "custom") return false;
     const today = new Date().toISOString().slice(0, 10);
     return period.from <= today && today < period.toExclusive;
   }, [period]);
@@ -165,7 +166,7 @@ export function ExploreView({
 
   return (
     <div className="space-y-6">
-      <PeriodControl period={period} earliest={scope.earliest} onChange={changePeriod} />
+      <PeriodControl allowCustom period={period} earliest={scope.earliest} onChange={changePeriod} />
 
       {/* Filter row: fixed composition — the toggle dims instead of unmounting,
           so nothing shifts when a vendor is (de)selected. */}

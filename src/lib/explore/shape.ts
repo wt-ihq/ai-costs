@@ -2,7 +2,7 @@ import type { Vendor, CostType } from "@/lib/types";
 import { VENDOR_COLORS, COST_TYPE_COLORS } from "@/lib/colors";
 import { VENDOR_LABEL, COST_TYPE_LABEL, COST_TYPE_ORDER } from "@/lib/types";
 import type { Dim, TrendPoint, TreemapNode, RankRow, RankSegment, Scorecard } from "./types";
-import { enumerateBuckets, type Period, type Bucket } from "./period";
+import { enumerateBuckets, customBucketGrain, type Period, type Bucket } from "./period";
 import { UNASSIGNED_PREFIX } from "@/lib/ingest/seat-months";
 import { formatPeople } from "@/lib/utils";
 import { modelLabel } from "@/lib/model-labels";
@@ -33,12 +33,24 @@ const dimKey = (r: ShapeFact, dim: Dim): string =>
   dim === "vendor" ? (r.source === "other" ? `${OTHER_KEY_PREFIX}${r.model}` : r.source) : r.costType;
 
 /**
- * Facts that represent a MONTHLY cost posted as a single fact stamped to the 1st: seats and
- * subscriptions. Shared taxonomy — the projection treats these as a monthly level, and day/week
- * trend charts amortize them across the month instead of spiking the 1st.
+ * Facts that represent a MONTHLY cost posted as a single fact: seats and subscriptions, stamped
+ * to the 1st (Vercel's plan and tax lines to its billing day). Shared taxonomy — the projection
+ * treats these as a monthly level; trend charts spread the 1st-dated ones (`isSpreadMonthlyFact`)
+ * across the month instead of spiking the 1st.
  */
 export function isMonthlyLevelFact(f: ShapeFact): boolean {
   return f.costType === "seat" || f.costType === "subscription";
+}
+
+/**
+ * A monthly-level fact that is a calendar-month bill, to be spread across its
+ * month: dated the 1st. The exception it excludes is Vercel's plan and tax
+ * lines (FOCUS Purchase / Tax → subscription), dated by ChargePeriodStart —
+ * Vercel's own billing day, any day of the month — which count whole, on that
+ * day, like daily spend.
+ */
+export function isSpreadMonthlyFact(f: ShapeFact): boolean {
+  return isMonthlyLevelFact(f) && f.day.endsWith("-01");
 }
 
 /**
@@ -142,10 +154,13 @@ function groupBy(rows: ShapeFact[], key: (r: ShapeFact) => string | null): Map<s
 
 /**
  * Period-scoped trend, adaptively bucketed (day→the trailing fortnight,
- * week→day, month→day, quarter→week, year→month). On day/week charts, monthly-level costs (seats
- * and subscriptions, stamped to the 1st) are amortized evenly across their month's days: without
- * this a quarter's first week towers with the whole quarter's fixed spend while later weeks look
- * free. Totals are preserved; month-bucketed views are unaffected.
+ * week→day, month→day, quarter→week, year→month, custom→day / 7 days / month
+ * by length). On charts with bars shorter than a month, calendar-month bills
+ * (seats and subscriptions dated the 1st — `isSpreadMonthlyFact`) are amortized
+ * evenly across their month's days: without this a quarter's first week towers
+ * with the whole quarter's fixed spend while later weeks look free. Vercel's
+ * plan and tax charges, dated on Vercel's billing day, stay on that day. Totals
+ * are preserved; month-bucketed views are unaffected.
  */
 export function trendForPeriod(rows: ShapeFact[], period: Period, dim: Dim): TrendPoint[] {
   const DAY_MS = 86_400_000;
@@ -169,7 +184,7 @@ export function trendForPeriod(rows: ShapeFact[], period: Period, dim: Dim): Tre
   };
   for (const r of rows) {
     const k = dimKey(r, dim);
-    if (amortize && isMonthlyLevelFact(r)) {
+    if (amortize && isSpreadMonthlyFact(r)) {
       const month = r.day.slice(0, 7);
       const start = Date.parse(`${month}-01T00:00:00Z`);
       const [y, m] = month.split("-").map(Number);
@@ -185,9 +200,11 @@ export function trendForPeriod(rows: ShapeFact[], period: Period, dim: Dim): Tre
 }
 
 function bucketKey(day: string, period: Period, buckets: Bucket[]): string {
-  // Day-grain buckets (day / week / month) key straight off the date.
-  if (period.granularity === "day" || period.granularity === "week" || period.granularity === "month") return day;
-  if (period.granularity === "year" || period.granularity === "all") return day.slice(0, 7); // "YYYY-MM"
+  const grain = period.granularity === "custom" ? customBucketGrain(period) : null;
+  // Day-grain buckets (day / week / month, short custom ranges) key straight off the date.
+  if (period.granularity === "day" || period.granularity === "week" || period.granularity === "month" || grain === "day") return day;
+  if (period.granularity === "year" || period.granularity === "all" || grain === "month") return day.slice(0, 7); // "YYYY-MM"
+  // 7-day buckets (quarter, mid-length custom ranges) count from period.from.
   const DAY_MS = 86_400_000;
   const idx = Math.floor((Date.parse(`${day}T00:00:00Z`) - Date.parse(`${period.from}T00:00:00Z`)) / (7 * DAY_MS));
   return buckets[Math.min(idx, buckets.length - 1)].key; // clamp into the clipped final week

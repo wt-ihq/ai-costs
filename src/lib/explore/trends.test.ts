@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildTrends } from "./trends";
-import { parsePeriod, allTimePeriod } from "./period";
+import { parsePeriod, allTimePeriod, customPeriod } from "./period";
 import type { RawScope } from "./build";
 import type { ShapeFact } from "./shape";
 
@@ -173,5 +173,21 @@ describe("buildTrends", () => {
     ]);
     const t = buildTrends(scope, parsePeriod("2026-08", NOW), NOW)!;
     expect(t.hasEstimatedAllocation).toBe(false);
+  });
+
+  it("compares a billing cycle with the previous cycle, seats pro-rated on both sides", () => {
+    const scope = companyScope([
+      fact("2026-07-20", 100), fact("2026-06-20", 40),
+      fact("2026-07-01", 31, { source: "cursor", costType: "seat", entityKey: "a@x", model: "" }),
+    ]);
+    const t = buildTrends(scope, customPeriod("2026-07-15", "2026-08-14", NOW), NOW)!;
+    expect(t).toMatchObject({ priorLabel: "15 Jun – 14 Jul 2026", truncatedDays: null });
+    expect(t.current).toBeCloseTo(117, 6); // 100 + 17/31 of July's seat
+    expect(t.prior).toBeCloseTo(54, 6);    // 40 + 14/31 of July's seat
+  });
+  it("lists notable days on custom ranges of 28 days or more only", () => {
+    const facts = ["03", "04", "05", "06", "07"].map((d) => fact(`2026-08-${d}`, 10)).concat(fact("2026-08-21", 100, bob));
+    expect(buildTrends(companyScope(facts), customPeriod("2026-08-01", "2026-08-31", NOW), NOW)!.notableDays).toHaveLength(1);
+    expect(buildTrends(companyScope(facts), customPeriod("2026-08-15", "2026-08-27", NOW), NOW)!.notableDays).toEqual([]);
   });
 });

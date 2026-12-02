@@ -11,6 +11,15 @@ export type ChangelogEntry = {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    date: "2026-11-30",
+    title: "Pick any date range on Explore",
+    items: [
+      "Explore's period picker has a new Custom option: choose any start and end date on a calendar — a billing cycle like 15 Oct – 14 Nov — and every total, chart and ranking shows that span. ‹ and › step to the previous and next cycle.",
+      "On a custom range, seats and subscriptions count for the share of their month that falls inside it.",
+      "Vercel's plan and tax charges now show on the day Vercel charged them, instead of being spread across the month.",
+    ],
+  },
+  {
     date: "2026-11-14",
     title: "Faster pages",
     items: [
