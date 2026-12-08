@@ -20,6 +20,13 @@ export const CHANGELOG: ChangelogEntry[] = [
     ],
   },
   {
+    date: "2026-11-23",
+    title: "Totals fit on narrow screens",
+    items: [
+      "The totals at the top of the Company, team and person pages now shrink to fit their cards on a narrow window or with the sidebar open, instead of spilling over the edge.",
+    ],
+  },
+  {
     date: "2026-11-14",
     title: "Faster pages",
     items: [
